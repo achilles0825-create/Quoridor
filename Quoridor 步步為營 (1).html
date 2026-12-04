@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quoridor 步步為營</title>
+<style>
+:root{
+  --bg:#1b2420; --panel:#23302a; --line:#3b4a42;
+  --cell:#2e3c35; --cell-hi:#425a4c;
+  --p1:#e0a458; --p2:#5a9bd8;
+  --wall:#c96b4f; --wall-ghost:rgba(201,107,79,.35);
+  --text:#eef2ee; --text-dim:#9fb0a8;
+  color-scheme: dark;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+  display:flex; flex-direction:column; align-items:center; gap:14px;
+  padding:16px; padding-top:calc(16px + env(safe-area-inset-top,0px));
+  padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));
+}
+h1{font-size:1.3rem; margin:4px 0 0; letter-spacing:.02em; font-weight:600;}
+.status{display:flex; gap:18px; align-items:center; font-size:.95rem; color:var(--text-dim);}
+.turn-chip{display:flex; align-items:center; gap:7px; padding:5px 12px; border-radius:20px; background:var(--panel); border:1px solid var(--line);}
+.dot{width:12px; height:12px; border-radius:50%;}
+.dot.p1{background:var(--p1);} .dot.p2{background:var(--p2);}
+.walls-left{font-variant-numeric:tabular-nums;}
+.board-wrap{width:min(92vw,480px); aspect-ratio:1/1; position:relative;}
+#board{
+  width:100%; height:100%; display:grid;
+  grid-template-columns: repeat(8, 1fr 0.3fr) 1fr;
+  grid-template-rows: repeat(8, 1fr 0.3fr) 1fr;
+  background:var(--panel); border-radius:10px; padding:8px; border:1px solid var(--line);
+}
+.cell{background:var(--cell); border-radius:4px; position:relative; transition:background .15s;}
+.cell.valid{background:var(--cell-hi); cursor:pointer;}
+.cell.valid::after{
+  content:""; position:absolute; inset:38%; border-radius:50%;
+  background:rgba(255,255,255,.35);
+}
+.pawn{
+  position:absolute; inset:14%; border-radius:50%;
+  box-shadow:0 2px 5px rgba(0,0,0,.4);
+}
+.pawn.p1{background:var(--p1);} .pawn.p2{background:var(--p2);}
+.slot{background:transparent; cursor:pointer; border-radius:3px;}
+.slot:hover{background:var(--wall-ghost);}
+.slot.placed{background:var(--wall);}
+.slot.blocked{cursor:not-allowed;}
+.msg{min-height:1.3em; font-size:.95rem; color:var(--text-dim); text-align:center;}
+.msg.win{color:var(--p1); font-weight:600;}
+button{
+  background:var(--panel); color:var(--text); border:1px solid var(--line);
+  padding:8px 18px; border-radius:8px; font-size:.9rem; cursor:pointer;
+}
+button:hover{background:var(--cell-hi);}
+.legend{font-size:.8rem; color:var(--text-dim); text-align:center; max-width:420px; line-height:1.5;}
+</style>
+</head>
+<body>
+<h1>Quoridor 步步為營</h1>
+<div class="status">
+  <div class="turn-chip"><span class="dot p1"></span>橘方（牆無限制）</div>
+  <div class="turn-chip"><span class="dot p2"></span>藍方（牆無限制）</div>
+</div>
+<div class="board-wrap"><div id="board"></div></div>
+<div class="msg" id="msg"></div>
+<button id="restart">重新開始</button>
+<div class="legend">點亮的格子可以移動；點擊格子間的縫隙可以放置牆壁擋住對手，但不能完全封死任何一方的路。目標：橘方走到最下排，藍方走到最上排。</div>
+
+<script>
+const N=9;
+const key=(r,c)=>r+','+c;
+let players, walls, turn, gameOver;
+
+function init(){
+  players=[{r:0,c:4},{r:8,c:4}];
+  walls={h:new Set(), v:new Set()};
+  turn=0; gameOver=false;
+  document.getElementById('msg').textContent='';
+  document.getElementById('msg').classList.remove('win');
+  render();
+}
+
+function blocked(r,c,dr,dc){
+  if(dc===1) return walls.v.has(key(r,c))||walls.v.has(key(r-1,c));
+  if(dc===-1) return walls.v.has(key(r,c-1))||walls.v.has(key(r-1,c-1));
+  if(dr===1) return walls.h.has(key(r,c))||walls.h.has(key(r,c-1));
+  if(dr===-1) return walls.h.has(key(r-1,c))||walls.h.has(key(r-1,c-1));
+}
+
+function getValidMoves(p){
+  const me=players[p], opp=players[1-p];
+  const dirs=[[-1,0],[1,0],[0,-1],[0,1]];
+  const moves=[];
+  for(const [dr,dc] of dirs){
+    if(blocked(me.r,me.c,dr,dc)) continue;
+    const nr=me.r+dr, nc=me.c+dc;
+    if(nr<0||nr>8||nc<0||nc>8) continue;
+    if(nr===opp.r && nc===opp.c){
+      if(!blocked(nr,nc,dr,dc)){
+        const jr=nr+dr, jc=nc+dc;
+        if(jr>=0&&jr<=8&&jc>=0&&jc<=8){ moves.push([jr,jc]); continue; }
+      }
+      const perp = dr===0 ? [[-1,0],[1,0]] : [[0,-1],[0,1]];
+      for(const [pr,pc] of perp){
+        if(!blocked(nr,nc,pr,pc)){
+          const dr2=nr+pr, dc2=nc+pc;
+          if(dr2>=0&&dr2<=8&&dc2>=0&&dc2<=8) moves.push([dr2,dc2]);
+        }
+      }
+    } else {
+      moves.push([nr,nc]);
+    }
+  }
+  return moves;
+}
+
+function hasPath(p){
+  const start=players[p];
+  const goalRow = p===0?8:0;
+  const visited=new Set([key(start.r,start.c)]);
+  const queue=[[start.r,start.c]];
+  while(queue.length){
+    const [r,c]=queue.shift();
+    if(r===goalRow) return true;
+    for(const [dr,dc] of [[-1,0],[1,0],[0,-1],[0,1]]){
+      if(blocked(r,c,dr,dc)) continue;
+      const nr=r+dr, nc=c+dc;
+      if(nr<0||nr>8||nc<0||nc>8) continue;
+      const k=key(nr,nc);
+      if(!visited.has(k)){ visited.add(k); queue.push([nr,nc]); }
+    }
+  }
+  return false;
+}
+
+function canPlaceH(r,c){
+  if(r<0||r>7||c<0||c>7) return false;
+  if(walls.h.has(key(r,c))||walls.h.has(key(r,c-1))||walls.h.has(key(r,c+1))) return false;
+  if(walls.v.has(key(r,c))) return false;
+  return true;
+}
+function canPlaceV(r,c){
+  if(r<0||r>7||c<0||c>7) return false;
+  if(walls.v.has(key(r,c))||walls.v.has(key(r-1,c))||walls.v.has(key(r+1,c))) return false;
+  if(walls.h.has(key(r,c))) return false;
+  return true;
+}
+
+function tryPlaceWall(type,r,c){
+  if(gameOver) return;
+  const ok = type==='h' ? canPlaceH(r,c) : canPlaceV(r,c);
+  if(!ok) return;
+  const set = type==='h' ? walls.h : walls.v;
+  set.add(key(r,c));
+  if(!hasPath(0) || !hasPath(1)){
+    set.delete(key(r,c));
+    flashMsg('這會把某一方的路完全擋死，不能這樣放。');
+    return;
+  }
+  endTurn();
+}
+
+function flashMsg(t){
+  const m=document.getElementById('msg');
+  m.textContent=t;
+  setTimeout(()=>{ if(!gameOver) m.textContent=turnLabel(); },1400);
+}
+function turnLabel(){ return (turn===0?'橘方':'藍方')+'的回合'; }
+
+function tryMove(r,c){
+  if(gameOver) return;
+  const valid=getValidMoves(turn).some(([mr,mc])=>mr===r&&mc===c);
+  if(!valid) return;
+  players[turn]={r,c};
+  const goalRow = turn===0?8:0;
+  if(r===goalRow){
+    gameOver=true;
+    render();
+    const m=document.getElementById('msg');
+    m.textContent=(turn===0?'橘方':'藍方')+' 抵達終點，獲勝！';
+    m.classList.add('win');
+    return;
+  }
+  endTurn();
+}
+
+function endTurn(){
+  turn=1-turn;
+  document.getElementById('msg').textContent=turnLabel();
+  render();
+}
+
+function render(){
+  const board=document.getElementById('board');
+  board.innerHTML='';
+  const moves = gameOver ? [] : getValidMoves(turn);
+
+  for(let r=0;r<9;r++){
+    for(let c=0;c<9;c++){
+      const cell=document.createElement('div');
+      cell.className='cell';
+      cell.style.gridRow=(2*r+1)+' / '+(2*r+2);
+      cell.style.gridColumn=(2*c+1)+' / '+(2*c+2);
+      if(moves.some(([mr,mc])=>mr===r&&mc===c)){
+        cell.classList.add('valid');
+        cell.onclick=()=>tryMove(r,c);
+      }
+      players.forEach((p,i)=>{
+        if(p.r===r&&p.c===c){
+          const pawn=document.createElement('div');
+          pawn.className='pawn p'+(i+1);
+          cell.appendChild(pawn);
+        }
+      });
+      board.appendChild(cell);
+    }
+  }
+
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      const h=document.createElement('div');
+      h.className='slot';
+      h.style.gridRow=(2*r+2)+' / '+(2*r+3);
+      h.style.gridColumn=(2*c+1)+' / '+(2*c+4);
+      if(walls.h.has(key(r,c))) h.classList.add('placed');
+      else if(!canPlaceH(r,c)) h.classList.add('blocked');
+      else h.onclick=()=>tryPlaceWall('h',r,c);
+      board.appendChild(h);
+
+      const v=document.createElement('div');
+      v.className='slot';
+      v.style.gridColumn=(2*c+2)+' / '+(2*c+3);
+      v.style.gridRow=(2*r+1)+' / '+(2*r+4);
+      if(walls.v.has(key(r,c))) v.classList.add('placed');
+      else if(!canPlaceV(r,c)) v.classList.add('blocked');
+      else v.onclick=()=>tryPlaceWall('v',r,c);
+      board.appendChild(v);
+    }
+  }
+}
+
+document.getElementById('restart').onclick=()=>{ init(); };
+init();
+</script>
+</body>
+</html>
